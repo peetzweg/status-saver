@@ -20,10 +20,17 @@ retention_days: 0
 # zerolog level: trace|debug|info|warn|error
 log_level: info
 
-# Optional: POST to this URL when the daemon exits because the WhatsApp session
-# was logged out (e.g. device removed from the phone). Useful for ntfy.sh/Slack
-# alerts. Empty = disabled.
+# Optional: POST alerts to this URL on session logout, temporary ban, a
+# connect failure that implies logout, or a keepalive timeout sustained past
+# 10 minutes. Useful for ntfy.sh / Slack inbound / your own receiver. Empty =
+# disabled. Verify the wiring with `status-saver test-alert`.
 alert_webhook: ""
+
+# Optional: alert payload encoding. "json" (default) sends a structured
+# envelope like
+# {"kind":"temp_ban","jid":"...","at":"...","reason":"...","duration":"..."};
+# "text" sends a legacy one-line plain-text body for simpler receivers.
+alert_webhook_format: json
 
 # Optional: listen for /metrics and /health on this address. Empty = disabled.
 # Bind to 127.0.0.1 only; there is no auth on these endpoints.

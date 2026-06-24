@@ -3,7 +3,6 @@
 package daemon
 
 import (
-	"bytes"
 	"context"
 	"flag"
 	"fmt"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"github.com/ppoloczek/status-saver/internal/alert"
 	"github.com/ppoloczek/status-saver/internal/config"
 	"github.com/ppoloczek/status-saver/internal/logging"
 	"github.com/ppoloczek/status-saver/internal/metrics"
@@ -61,6 +61,9 @@ func Run(args []string) int {
 	}
 	log := logging.New(cfg.LogLevel)
 
+	// Config already validated the format string; this can't fail here.
+	alertFormat, _ := alert.ParseFormat(cfg.AlertWebhookFormat)
+
 	rootCtx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
@@ -96,6 +99,24 @@ func Run(args []string) int {
 			defer shutCancel()
 			_ = metricsSrv.Shutdown(shutCtx)
 		}()
+	}
+
+	// Runtime alerting: temp ban, logged-out connect failure, and sustained
+	// keepalive timeout fire from inside the whatsmeow event dispatch. These
+	// are best-effort fire-and-forget POSTs that must never block dispatch,
+	// so each runs in its own goroutine. LoggedOut keeps its own post-exit
+	// path below (it's tied to the daemon's exit code).
+	if cfg.AlertWebhook != "" {
+		c.SetAlertSink(func(env alert.Envelope) {
+			go func() {
+				code, err := alert.Send(context.Background(), cfg.AlertWebhook, alertFormat, env)
+				if err != nil {
+					log.Warn().Err(err).Str("kind", env.Kind).Msg("runtime alert webhook failed")
+					return
+				}
+				log.Info().Str("kind", env.Kind).Int("status", code).Msg("runtime alert sent")
+			}()
+		})
 	}
 
 	// Track in-flight handler invocations so shutdown can wait for them to
@@ -147,7 +168,7 @@ func Run(args []string) int {
 	drainHandlers(&handlerWg, log)
 
 	if loggedOut {
-		postLogoutAlert(cfg.AlertWebhook, c.WA.Store.ID.String(), log)
+		postLogoutAlert(cfg.AlertWebhook, alertFormat, c.WA.Store.ID.String(), log)
 		return 1
 	}
 	return 0
@@ -192,26 +213,23 @@ func startMetricsServer(addr string, rec *metrics.Recorder, connected func() boo
 	return srv
 }
 
-// postLogoutAlert fires a best-effort POST to the configured webhook. Silent
-// if AlertWebhook is empty. Short timeout so we never hang shutdown.
-func postLogoutAlert(webhook, jid string, log zerolog.Logger) {
+// postLogoutAlert fires a best-effort POST to the configured webhook when the
+// session is logged out. Silent if webhook is empty. Uses the shared alert
+// helper so the payload format (json/text) matches every other alert.
+func postLogoutAlert(webhook string, format alert.Format, jid string, log zerolog.Logger) {
 	if webhook == "" {
 		return
 	}
-	body := fmt.Sprintf("status-saver: WhatsApp session for %s was logged out at %s",
-		jid, time.Now().Format(time.RFC3339))
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, webhook, bytes.NewBufferString(body))
+	env := alert.Envelope{
+		Kind:   "logged_out",
+		JID:    jid,
+		At:     time.Now().Format(time.RFC3339),
+		Reason: "whatsapp session invalidated",
+	}
+	code, err := alert.Send(context.Background(), webhook, format, env)
 	if err != nil {
-		log.Warn().Err(err).Msg("build alert request")
+		log.Warn().Err(err).Msg("post logout alert webhook")
 		return
 	}
-	req.Header.Set("Content-Type", "text/plain")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		log.Warn().Err(err).Msg("post alert webhook")
-		return
-	}
-	_ = resp.Body.Close()
+	log.Info().Int("status", code).Msg("logout alert sent")
 }

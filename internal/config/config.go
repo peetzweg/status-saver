@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/ppoloczek/status-saver/internal/alert"
 )
 
 type Config struct {
@@ -17,7 +19,11 @@ type Config struct {
 	RetentionDays int    `yaml:"retention_days"`
 	LogLevel      string `yaml:"log_level"`
 	AlertWebhook  string `yaml:"alert_webhook"`
-	MetricsAddr   string `yaml:"metrics_addr"`
+	// AlertWebhookFormat selects the alert payload encoding: "json" (default,
+	// a structured envelope) or "text" (legacy one-line plain text). Empty
+	// means json.
+	AlertWebhookFormat string `yaml:"alert_webhook_format"`
+	MetricsAddr        string `yaml:"metrics_addr"`
 }
 
 func Load(path string) (*Config, error) {
@@ -53,6 +59,9 @@ func (c *Config) validate() error {
 	}
 	if c.RetentionDays < 0 {
 		return fmt.Errorf("retention_days must be >= 0")
+	}
+	if _, err := alert.ParseFormat(c.AlertWebhookFormat); err != nil {
+		return err
 	}
 	c.DataDir = filepath.Clean(c.DataDir)
 	c.SessionDB = filepath.Clean(c.SessionDB)

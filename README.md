@@ -24,9 +24,10 @@ incoming status broadcast (photo, video, text + captions) to disk.
 Single binary with subcommands:
 
 ```
-status-saver run       [--config PATH]             # long-running daemon
-status-saver pair      [--config PATH] [--force]   # QR pairing, one-off
-status-saver rotate    [--config PATH]             # retention prune (cron)
+status-saver run         [--config PATH]             # long-running daemon
+status-saver pair        [--config PATH] [--force]   # QR pairing, one-off
+status-saver rotate      [--config PATH]             # retention prune (cron)
+status-saver test-alert  [--config PATH]             # POST a synthetic alert to alert_webhook
 status-saver version
 status-saver help
 ```
@@ -235,9 +236,43 @@ session_db:     /var/lib/status-saver/session.db
 index_db:       /var/lib/status-saver/index.db
 retention_days: 0                   # 0 (default) = keep forever; set N>0 to prune via `status-saver rotate`
 log_level:      info                # trace|debug|info|warn|error
-alert_webhook:  ""                  # optional POST-on-LoggedOut (ntfy.sh / Slack)
+alert_webhook:  ""                  # optional alert POST target (ntfy.sh / Slack inbound / your receiver)
+alert_webhook_format: json          # json (default, structured envelope) | text (legacy one-line)
 metrics_addr:   ""                  # optional "127.0.0.1:9090" for /health + /metrics
 ```
+
+### Alerting
+
+When `alert_webhook` is set, status-saver POSTs to it on the following events:
+
+| Event | `kind` | Notes |
+|-------|--------|-------|
+| Session logged out (device removed / ban) | `logged_out` | Fires as the daemon exits. |
+| Temporary ban from the server | `temp_ban` | Includes the ban `reason` and `duration` (expiry). |
+| Connect failure that implies logout | `connect_failure` | Only when the reason's `IsLoggedOut()` is true (catches server-side logout variants that don't surface as a `LoggedOut` event). |
+| Sustained keepalive timeout | `keepalive_timeout` | Fires once when keepalive pings have been *continuously* failing for **> 10 minutes** — a real outage, not a transient hiccup. Resets on recovery. |
+
+The default payload is a JSON envelope:
+
+```json
+{"kind":"temp_ban","jid":"<paired JID>","at":"2026-04-24T10:00:00Z","reason":"...","duration":"24h0m0s"}
+```
+
+`reason` / `duration` are omitted when not relevant. Set
+`alert_webhook_format: text` for legacy receivers that want a plain one-line
+body instead.
+
+Verify the wiring without waiting for a real failure:
+
+```console
+$ status-saver test-alert --config /etc/status-saver/config.yaml
+test-alert: webhook responded HTTP 200
+$ echo $?
+0
+```
+
+It POSTs `{"kind":"test","jid":"<paired JID>","at":"..."}` (or the text
+equivalent) and exits 0 on a 2xx response, non-zero otherwise.
 
 All paths must be absolute. The grandparent directory (e.g.
 `/var/lib/status-saver`) must exist and be owned by the daemon user
