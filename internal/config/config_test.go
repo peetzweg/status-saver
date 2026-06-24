@@ -104,6 +104,26 @@ func TestLoadNegativeRetentionRejected(t *testing.T) {
 	}
 }
 
+func TestLoadAlertWebhookFormat(t *testing.T) {
+	base := "data_dir: /d\nsession_db: /s\nindex_db: /i\n"
+
+	// Default (unset) is accepted.
+	if _, err := Load(writeConfig(t, base)); err != nil {
+		t.Errorf("unset alert_webhook_format should be valid, got %v", err)
+	}
+	// Explicit valid values are accepted.
+	for _, f := range []string{"json", "text"} {
+		if _, err := Load(writeConfig(t, base+"alert_webhook_format: "+f+"\n")); err != nil {
+			t.Errorf("alert_webhook_format %q should be valid, got %v", f, err)
+		}
+	}
+	// Invalid value is rejected.
+	_, err := Load(writeConfig(t, base+"alert_webhook_format: yaml\n"))
+	if err == nil || !strings.Contains(err.Error(), "alert_webhook_format") {
+		t.Errorf("want error mentioning alert_webhook_format, got %v", err)
+	}
+}
+
 func TestLoadMissingFile(t *testing.T) {
 	_, err := Load("/nonexistent/path/config.yaml")
 	if err == nil {

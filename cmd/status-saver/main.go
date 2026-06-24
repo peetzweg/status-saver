@@ -12,6 +12,7 @@ import (
 	"github.com/ppoloczek/status-saver/internal/cli/daemon"
 	"github.com/ppoloczek/status-saver/internal/cli/pair"
 	"github.com/ppoloczek/status-saver/internal/cli/rotate"
+	"github.com/ppoloczek/status-saver/internal/cli/testalert"
 )
 
 type subcommand struct {
@@ -21,9 +22,10 @@ type subcommand struct {
 
 // Registry of subcommands. Keep summaries short — one line shown in `help`.
 var subcommands = map[string]subcommand{
-	"run":    {"run the long-running archiver daemon", daemon.Run},
-	"pair":   {"interactively pair a WhatsApp account via QR", pair.Run},
-	"rotate": {"apply retention and prune old archived files", rotate.Run},
+	"run":        {"run the long-running archiver daemon", daemon.Run},
+	"pair":       {"interactively pair a WhatsApp account via QR", pair.Run},
+	"rotate":     {"apply retention and prune old archived files", rotate.Run},
+	"test-alert": {"POST a synthetic alert to the configured alert_webhook", testalert.Run},
 }
 
 func main() {
@@ -67,10 +69,10 @@ func printUsage(w *os.File) {
 	}
 	sort.Strings(names)
 	for _, n := range names {
-		fmt.Fprintf(w, "  %-8s  %s\n", n, subcommands[n].summary)
+		fmt.Fprintf(w, "  %-10s  %s\n", n, subcommands[n].summary)
 	}
-	fmt.Fprintln(w, "  version   print build information")
-	fmt.Fprintln(w, "  help      show this message")
+	fmt.Fprintln(w, "  version     print build information")
+	fmt.Fprintln(w, "  help        show this message")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Run 'status-saver <subcommand> --help' for flags.")
 }
